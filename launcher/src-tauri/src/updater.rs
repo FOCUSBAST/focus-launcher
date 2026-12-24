@@ -37,10 +37,10 @@ pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
     Some(std::str::from_utf8(stamp).ok()?.trim_end_matches(';').to_owned())
 }
 
-const RELEASE_HOST: &str = "git.gtahub.st";
-const RELEASE_API: &str = "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases";
-const RELEASE_PAGE: &str = "https://git.gtahub.st/skuza/vodka/releases";
-pub const ASSET_NAME: &str = "vodka-win64.zip";
+const RELEASE_HOST: &str = "api.github.com";
+const RELEASE_API: &str = "https://api.github.com/repos/FOCUSBAST/focus-launcher/releases";
+const RELEASE_PAGE: &str = "https://github.com/FOCUSBAST/focus-launcher/releases";
+pub const ASSET_NAME: &str = "focus-launcher-win64.zip";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -224,7 +224,7 @@ fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
 }
 
 fn allowed_update_url(url: &str) -> bool {
-    Url::parse(url).is_ok_and(|url| is_release_host(&url))
+    Url::parse(url).is_ok_and(|url| is_release_host(&url) || is_release_asset_url(&url))
 }
 
 fn is_release_host(url: &Url) -> bool {
@@ -235,42 +235,48 @@ fn is_release_host(url: &Url) -> bool {
         && url.host_str() == Some(RELEASE_HOST)
 }
 
-// Forgejo redirects each asset to a numbered attachment on lucia.st (#2490).
-// This host may serve the requested file, but cannot supply release metadata.
-fn mirror_attachment(url: &Url) -> Option<(&str, &str)> {
-    let path = url
-        .as_str()
-        .strip_prefix("https://lucia.st/git/skuza/vodka/")?;
-    let (tag, rest) = path.split_once('/')?;
-    let (id, name) = rest.split_once('/')?;
-    if let Some((base, pre)) = tag.split_once('-') {
-        history::stable(base)?;
-        let (channel, number) = pre.split_once('.')?;
-        if !matches!(channel, "beta" | "rc")
-            || number.is_empty()
-            || !number.bytes().all(|b| b.is_ascii_digit())
-        {
-            return None;
-        }
-    } else {
-        history::stable(tag)?;
+fn is_release_asset_url(url: &Url) -> bool {
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.host_str() != Some("github.com")
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return false;
     }
-    (!id.is_empty()
-        && id.bytes().all(|b| b.is_ascii_digit())
-        && matches!(name, CHECKSUMS_NAME | ASSET_NAME))
-    .then_some((tag, name))
+    let Some(rest) = url.path().strip_prefix("/FOCUSBAST/focus-launcher/releases/download/") else {
+        return false;
+    };
+    let mut parts = rest.split('/');
+    let Some(tag) = parts.next() else { return false; };
+    let Some(name) = parts.next() else { return false; };
+    parts.next().is_none()
+        && history::stable(tag).is_some()
+        && matches!(name, ASSET_NAME | CHECKSUMS_NAME)
 }
 
 fn allowed_response_url(url: &Url) -> bool {
-    is_release_host(url) || mirror_attachment(url).is_some()
+    is_release_host(url)
+        || (url.scheme() == "https"
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && matches!(url.host_str(), Some("release-assets.githubusercontent.com" | "objects.githubusercontent.com")))
 }
 
 fn allowed_redirect(previous: &[Url], next: &Url) -> bool {
-    // GTA Hub serves metadata directly. Only the requested attachment may redirect.
-    let ([original], Some((tag, name))) = (previous, mirror_attachment(next)) else {
+    // Only the requested GitHub release asset may redirect to GitHub's asset CDN.
+    let [original] = previous else {
         return false;
     };
-    original.as_str() == format!("{}/download/{tag}/{name}", RELEASE_PAGE)
+    let Some(tag) = original.path().strip_prefix("/FOCUSBAST/focus-launcher/releases/download/")
+        .and_then(|path| path.split('/').next()) else { return false; };
+    let name = original.path().rsplit('/').next().unwrap_or("");
+    history::stable(tag).is_some()
+        && matches!(name, ASSET_NAME | CHECKSUMS_NAME)
+        && allowed_response_url(next)
 }
 
 fn http_client(timeout: Duration) -> Result<Client> {
@@ -286,7 +292,7 @@ fn http_client(timeout: Duration) -> Result<Client> {
         }))
         .connect_timeout(Duration::from_secs(15))
         .timeout(timeout)
-        .user_agent(format!("VODKA-Launcher/{CURRENT_VERSION}"))
+        .user_agent(format!("Focus-Launcher/{CURRENT_VERSION}"))
         .build()
         .context("Creating HTTP client for updater")
 }
@@ -373,7 +379,7 @@ fn download_verified_zip(
     let asset_url = info
         .asset_url
         .as_deref()
-        .context("Release is missing vodka-win64.zip")?;
+        .context("Release is missing focus-launcher-win64.zip")?;
     ensure!(
         allowed_update_url(asset_url),
         "Refusing download from an unknown host"
@@ -409,12 +415,12 @@ fn download_verified_zip(
     emit_progress(
         app,
         "downloading",
-        format!("Downloading VODKA v{}…", info.latest_version),
+        format!("Downloading Focus Launcher v{}…", info.latest_version),
         0,
         info.asset_size,
     );
     let mut response = retry_interrupted_get(|| client.get(asset_url).send())
-        .context("Downloading vodka-win64.zip")?;
+        .context("Downloading focus-launcher-win64.zip")?;
     ensure!(
         response.status().is_success(),
         "Update download returned HTTP {}",
@@ -455,7 +461,7 @@ fn download_verified_zip(
             emit_progress(
                 app,
                 "downloading",
-                format!("Downloading VODKA v{}…", info.latest_version),
+                format!("Downloading Focus Launcher v{}…", info.latest_version),
                 downloaded,
                 total,
             );
@@ -541,7 +547,7 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     match (first, second) {
         (
             "vodka.exe" | "larp.exe" | "vodka-launcher.exe" | "LICENSE" | "README.md"
-            | "CHANGELOG.md",
+            | "CHANGELOG.md" | "CREDITS.md",
             None,
         ) => Some(clean),
         ("linux", Some(file))
@@ -801,7 +807,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
         None => check()?,
     };
     if version.is_none() && !info.update_available {
-        bail!("VODKA v{} is already up to date", info.current_version);
+        bail!("Focus Launcher v{} is already up to date", info.current_version);
     }
 
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
@@ -824,7 +830,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
     emit_progress(
         app,
         "installing",
-        format!("Installing VODKA v{}…", info.latest_version),
+        format!("Installing Focus Launcher v{}…", info.latest_version),
         0,
         None,
     );
@@ -834,7 +840,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
         emit_progress(
             app,
             "restarting",
-            format!("Installed v{} - restarting VODKA...", info.latest_version),
+        format!("Installed v{} - restarting Focus Launcher...", info.latest_version),
             0,
             None,
         );
@@ -848,12 +854,13 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
 #[cfg(test)]
 mod tests {
     #[test]
-    fn only_gtahub_can_supply_release_metadata_and_assets() {
+    fn only_focus_github_can_supply_release_metadata_and_assets() {
         assert!(allowed_update_url(RELEASE_API));
+        assert!(allowed_update_url(&format!("{RELEASE_PAGE}/download/v1.0.7/{ASSET_NAME}")));
         for origin in [
             "https://git.vodka.build", "https://download.vodka.build",
-            "https://github.com", "https://api.github.com", "https://objects.githubusercontent.com",
-            "https://git.gtahub.st:8443", "https://user@git.gtahub.st", "http://git.gtahub.st",
+            "https://github.com", "https://api.github.com/repos/other/project/releases",
+            "https://git.gtahub.st:8443", "https://user@api.github.com", "http://api.github.com",
         ] {
             assert!(!allowed_update_url(origin));
             assert!(!allowed_redirect(&[url(RELEASE_API)], &url(origin)));
@@ -1260,11 +1267,11 @@ mod tests {
     #[test]
     fn parses_sha256sums_lines() {
         let hash = "6d8e088e9e26c112fccf49f4655b974637f537947412da59fe8942ec71a720ae";
-        let text = format!("# release sums\n{hash}  vodka-win64.zip\n");
+        let text = format!("# release sums\n{hash}  focus-launcher-win64.zip\n");
         assert_eq!(parse_checksum(&text, ASSET_NAME).as_deref(), Some(hash));
-        let star = format!("{} *dist/vodka-win64.zip\n", hash.to_uppercase());
+        let star = format!("{} *dist/focus-launcher-win64.zip\n", hash.to_uppercase());
         assert_eq!(parse_checksum(&star, ASSET_NAME).as_deref(), Some(hash));
-        assert_eq!(parse_checksum("badhash  vodka-win64.zip", ASSET_NAME), None);
+        assert_eq!(parse_checksum("badhash  focus-launcher-win64.zip", ASSET_NAME), None);
     }
 
     #[test]
@@ -1579,94 +1586,26 @@ mod tests {
     }
 
     #[test]
-    fn forgejo_redirects_only_to_the_requested_release_attachment() {
-        for (tag, id, name) in [
-            ("v0.7.7", "16108", CHECKSUMS_NAME),
-            ("v0.7.7", "16105", ASSET_NAME),
-            ("v0.7.6", "14986", CHECKSUMS_NAME),
-        ] {
-            let original = url(&format!(
-                "https://git.gtahub.st/skuza/vodka/releases/download/{tag}/{name}"
-            ));
-            let attachment = url(&format!(
-                "https://lucia.st/git/skuza/vodka/{tag}/{id}/{name}"
-            ));
-            assert!(allowed_update_url(original.as_str()));
-            assert!(!allowed_update_url(attachment.as_str()));
-            assert!(allowed_redirect(&[original], &attachment));
-            assert!(allowed_response_url(&attachment));
+    fn redirects_only_requested_assets_to_github_cdn() {
+        let original = url(&format!("{RELEASE_PAGE}/download/v1.0.7/{ASSET_NAME}"));
+        for target in ["https://release-assets.githubusercontent.com/a", "https://objects.githubusercontent.com/a"] {
+            assert!(allowed_redirect(std::slice::from_ref(&original), &url(target)));
         }
+        for target in ["https://evil.example/a", "http://release-assets.githubusercontent.com/a", "https://github.com/a"] {
+            assert!(!allowed_redirect(std::slice::from_ref(&original), &url(target)));
+        }
+        let wrong_file = url(&format!("{RELEASE_PAGE}/download/v1.0.7/unknown.zip"));
+        assert!(!allowed_redirect(&[wrong_file], &url("https://release-assets.githubusercontent.com/a")));
     }
-
-    #[test]
-    fn mirror_prerelease_redirects_require_exact_packager_tags() {
-        for tag in ["v1.2.3-beta.2", "v1.2.3-rc.10"] {
-            let original = url(&format!("{}/download/{tag}/{ASSET_NAME}", RELEASE_PAGE));
-            let next = url(&format!("https://lucia.st/git/skuza/vodka/{tag}/1/{ASSET_NAME}"));
-            assert!(allowed_redirect(&[original], &next));
-        }
-        for tag in [
-            "1.2.3-beta.1", "v1.2.3-alpha.1", "v1.2.3-beta", "v1.2.3-rc.",
-            "v1.2.3-rc.1.2", "v1.2.3-beta.1+meta", "v1.2.3-rc.-1",
-        ] {
-            let next = url(&format!("https://lucia.st/git/skuza/vodka/{tag}/1/{ASSET_NAME}"));
-            assert!(!allowed_response_url(&next), "{tag}");
-        }
-    }
-
-    #[test]
-    fn mirror_redirect_cannot_switch_host_release_or_file() {
-        let previous = [url(
-            "https://git.gtahub.st/skuza/vodka/releases/download/v0.7.7/SHA256SUMS.txt",
-        )];
-        for target in [
-            "http://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st.evil.example/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st@evil.example/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://user:pass@lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st:8443/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st/git/other/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st/git/skuza/vodka/v0.7.7/bad/SHA256SUMS.txt",
-            "https://lucia.st/git/skuza/vodka/v0.7.7//SHA256SUMS.txt",
-            "https://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt/extra",
-            "https://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt?other",
-        ] {
-            let next = url(target);
-            assert!(!allowed_redirect(&previous, &next), "{target}");
-            assert!(!allowed_response_url(&next), "{target}");
-        }
-        for target in [
-            "https://lucia.st/git/skuza/vodka/v0.7.6/14986/SHA256SUMS.txt",
-            "https://lucia.st/git/skuza/vodka/v0.7.7/16105/vodka-win64.zip",
-            "https://github.com/skuza-oss/vodka/releases/download/v0.7.7/SHA256SUMS.txt",
-        ] {
-            assert!(!allowed_redirect(&previous, &url(target)), "{target}");
-        }
-    }
-
-    #[test]
-    fn mirror_attachment_is_terminal_and_cannot_serve_metadata_or_github() {
-        let attachment = url("https://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt");
-        for original in [
-            "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases/latest",
-            "https://github.com/skuza-oss/vodka/releases/download/v0.7.7/SHA256SUMS.txt",
-        ] {
-            assert!(!allowed_redirect(&[url(original)], &attachment));
-        }
-        let mirror =
-            url("https://git.gtahub.st/skuza/vodka/releases/download/v0.7.7/SHA256SUMS.txt");
-        assert!(!allowed_redirect(&[mirror.clone(), attachment], &mirror));
-    }
-
-    /// Network: `cargo test -- --ignored mirror_release_is_usable`.
+/// Network: `cargo test -- --ignored github_release_is_usable`.
     #[test]
     #[ignore]
-    fn mirror_release_is_usable() {
+    fn github_release_is_usable() {
         let info = check().expect("mirror answers");
-        assert_eq!(info.source, "git.gtahub.st");
+        assert_eq!(info.source, "api.github.com");
         assert!(info.asset_url.as_deref().is_some_and(allowed_update_url));
         assert!(info.checksums_url.as_deref().is_some_and(allowed_update_url));
-        println!("mirror latest v{} {:?}", info.latest_version, info.asset_url);
+        println!("GitHub latest v{} {:?}", info.latest_version, info.asset_url);
 
         let client = http_client(Duration::from_secs(20)).unwrap();
         let sums = client.get(info.checksums_url.unwrap()).send().unwrap();

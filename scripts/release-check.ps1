@@ -24,8 +24,8 @@ from statistics import mean, median
 
 MANIFESTS = {
     "apps/larp/Cargo.toml": "larp", "Cargo.lock": "larp",
-    "launcher/src-tauri/Cargo.toml": "larp-launcher",
-    "launcher/src-tauri/Cargo.lock": "larp-launcher",
+    "launcher/src-tauri/Cargo.toml": "focus-launcher",
+    "launcher/src-tauri/Cargo.lock": "focus-launcher",
     "launcher/package.json": None, "launcher/src-tauri/tauri.conf.json": None
 }
 BAD = re.compile(r"(?i)gta[\s\u002d\u2010-\u2015_]*(?:6|vi)|grand[\s\u002d\u2010-\u2015_]*theft|\u2014")

@@ -12,4 +12,4 @@ Le dépôt ne fournit pas de fichiers de jeu. Utilise uniquement une copie du je
 
 ## Licence et attribution
 
-Le projet reprend et modifie le travail de skuza-oss, publié sous GPL-3.0-or-later. Le fichier `LICENSE` et les avis de licences des dépendances sont conservés. Focus Launcher est un projet communautaire et n’est pas une publication officielle de l’auteur d’origine.
+Focus Launcher reprend des travaux issus de LARP et de VODKA. Le code est publié sous GPL-3.0-or-later; `LICENSE` et les avis des dépendances sont conservés. Les remerciements et crédits sont indiqués dans [CREDITS.md](CREDITS.md) et dans les fichiers concernés.

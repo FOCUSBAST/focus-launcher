@@ -1,0 +1,42 @@
+name: Focus Launcher release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm tag and launcher version
+        run: |
+          $tagVersion = $env:GITHUB_REF_NAME.TrimStart('v')
+          $packageVersion = (Get-Content launcher/package.json -Raw | ConvertFrom-Json).version
+          if ($tagVersion -ne $packageVersion) { throw "Tag $tagVersion does not match launcher version $packageVersion" }
+      - name: Build portable Windows package
+        run: .\scripts\build-release.ps1 -SkipInstaller
+      - name: Prepare Focus download and checksum
+        run: |
+          $source = Join-Path $PWD 'dist\vodka-win64.zip'
+          $asset = Join-Path $PWD 'dist\focus-launcher-win64.zip'
+          if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing release archive: $source" }
+          Copy-Item -LiteralPath $source -Destination $asset
+          $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $PWD 'dist\SHA256SUMS.txt'), "$hash  focus-launcher-win64.zip`n", [Text.UTF8Encoding]::new($false))
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME dist/focus-launcher-win64.zip dist/SHA256SUMS.txt --title "Focus Launcher $env:GITHUB_REF_NAME" --notes "Focus Launcher $env:GITHUB_REF_NAME. Consulte le code source et les crédits dans le dépôt."

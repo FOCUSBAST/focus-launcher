@@ -55,7 +55,7 @@ try {
     Set-FixtureFile 'crates/larp-overlay/assets/OFL.txt' $archivoLicense
     $nisLicense = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../../crates/larp-gpu/src/nis/LICENSE.txt'))
     Set-FixtureFile 'crates/larp-gpu/src/nis/LICENSE.txt' $nisLicense
-    $package = 'name = "larp-launcher"' + "`n" + 'version = "1.2.3"'
+    $package = 'name = "focus-launcher"' + "`n" + 'version = "1.2.3"'
     Set-FixtureFile 'apps/larp/Cargo.toml' @'
 [package]
 name = "larp"
@@ -127,7 +127,7 @@ version = "1.2.3"
     $symbols = "Cs1234Abcd_8larp_hle`0Cs0123456789abcdef_11larp_loader"
     Set-FixtureFile $pdb $symbols
     Set-FixtureFile $runtime $id
-    Set-FixtureFile 'target/launcher/release/larp-launcher.exe' $id
+    Set-FixtureFile 'target/launcher/release/focus-launcher.exe' $id
     $native = Join-Path $target 'linux launcher'
     $header = [byte[]]::new(64)
     $header[0] = 127
@@ -497,8 +497,8 @@ public class ManifestFixture {
 
     Set-FixtureFile $lock ("[[package]]`n$package" -replace '1\.2\.3', '1.2.4')
     Assert-PackageFailure 'Versions disagree: .*Cargo\.lock=1\.2\.4'
-    Set-FixtureFile $lock ("[[package]]`n$package" -replace 'larp-launcher', 'other')
-    Assert-PackageFailure 'Expected one larp-launcher package'
+    Set-FixtureFile $lock ("[[package]]`n$package" -replace 'focus-launcher', 'other')
+    Assert-PackageFailure 'Expected one focus-launcher package'
     Set-FixtureFile $lock "[[package]]`n$package"
     Set-FixtureFile 'launcher/package.json' '{}'
     Assert-PackageFailure 'Versions disagree'

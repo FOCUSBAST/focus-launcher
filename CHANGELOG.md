@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.7 - GitHub releases et mises à jour Focus
+
+- Bascule la vérification des mises à jour sur les releases GitHub de Focus Launcher.
+- Ajoute un workflow de publication Windows déclenché par un tag `vX.Y.Z`; il publie l’archive portable et son empreinte SHA-256.
+- Clarifie la page d’accueil et ajoute un fichier de crédits.
+
 ## 0.9.2 - Flat frame pacing, DualSense support, mod profiles and Vietnamese
 
 ⚠️ AMD Radeon support is experimental (RDNA 2 or newer). Even high-end GPUs may crash, show missing textures or fail to start. Start with FSR and frame generation off.
